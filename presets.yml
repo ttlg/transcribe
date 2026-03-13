@@ -1,0 +1,37 @@
+meeting:
+  speakers: true
+  timestamps: segment
+  format: json
+  model: flash
+
+lecture:
+  timestamps: segment
+  format: txt
+  model: flash
+
+podcast:
+  speakers: true
+  timestamps: segment
+  format: srt
+  model: flash
+
+interview:
+  speakers: true
+  num_speakers: 2
+  timestamps: segment
+  format: json
+  model: flash
+
+draft:
+  model: flash-lite
+  format: txt
+
+accurate:
+  model: pro
+  timestamps: segment
+  format: json
+
+subtitle:
+  timestamps: segment
+  format: srt
+  model: flash
