@@ -25,6 +25,8 @@ MODELS = {
     "pro": "gemini-2.5-pro",
 }
 
+WHISPER_MODELS = ["tiny", "base", "small", "medium", "large", "turbo"]
+
 # Pricing per 1M tokens (input_audio, output_text)
 PRICING = {
     "flash-lite": (0.30, 0.40),
@@ -288,6 +290,87 @@ def transcribe_audio(
 
 
 # ---------------------------------------------------------------------------
+# Whisper (local)
+# ---------------------------------------------------------------------------
+
+
+def transcribe_whisper(
+    file_path: Path,
+    *,
+    whisper_model: str = "turbo",
+    language: str | None = None,
+    translate: str | None = None,
+    word_timestamps: bool = False,
+    verbose: bool = False,
+) -> dict:
+    """Transcribe an audio file via OpenAI Whisper CLI (local). Returns parsed dict."""
+    import subprocess
+    import tempfile
+
+    if verbose:
+        print(f"  Whisper model: {whisper_model}", file=sys.stderr)
+        print(f"  File: {file_path}", file=sys.stderr)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cmd = [
+            "whisper", str(file_path),
+            "--model", whisper_model,
+            "--output_format", "json",
+            "--output_dir", tmpdir,
+            "--verbose", "False",
+        ]
+        if language:
+            cmd.extend(["--language", language])
+        if translate:
+            cmd.extend(["--task", "translate"])
+        if word_timestamps:
+            cmd.extend(["--word_timestamps", "True"])
+
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"Error: Whisper failed: {r.stderr}", file=sys.stderr)
+            sys.exit(1)
+
+        # Find the JSON output
+        json_files = list(Path(tmpdir).glob("*.json"))
+        if not json_files:
+            print("Error: Whisper produced no JSON output", file=sys.stderr)
+            sys.exit(1)
+
+        with open(json_files[0]) as f:
+            result = json.load(f)
+
+    segments = []
+    for seg in result.get("segments", []):
+        entry: dict = {
+            "start": seg["start"],
+            "end": seg["end"],
+            "text": seg["text"].strip(),
+        }
+        if word_timestamps and "words" in seg:
+            entry["words"] = [
+                {"word": w["word"].strip(), "start": w["start"], "end": w["end"]}
+                for w in seg["words"]
+            ]
+        segments.append(entry)
+
+    detected_lang = result.get("language", "unknown")
+    duration = get_audio_duration(file_path)
+
+    return {
+        "language": detected_lang,
+        "segments": segments,
+        "metadata": {
+            "file": str(file_path),
+            "duration": duration,
+            "language": detected_lang,
+            "model": f"whisper-{whisper_model}",
+            "speakers": 0,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
 # Format converters
 # ---------------------------------------------------------------------------
 
@@ -476,6 +559,11 @@ def main():
     parser.add_argument("-m", "--model", default=None,
                         choices=list(MODELS.keys()),
                         help="Model (default: flash)")
+    parser.add_argument("-w", "--whisper", default="turbo",
+                        choices=WHISPER_MODELS, metavar="MODEL",
+                        help="Whisper model (default: turbo). MODEL: tiny, base, small, medium, large, turbo")
+    parser.add_argument("--gemini", action="store_true", default=False,
+                        help="Use Gemini API instead of Whisper")
     parser.add_argument("-p", "--preset", default=None,
                         help="Preset name (meeting, lecture, podcast, etc.)")
 
@@ -559,20 +647,33 @@ def main():
         print(f"Transcribing: {file_path.name}", file=sys.stderr)
 
         if args.estimate:
-            estimate_cost(file_path, args.model)
+            if args.gemini:
+                estimate_cost(file_path, args.model)
+            else:
+                print("  Whisper is free (local). $0.00", file=sys.stderr)
             continue
 
-        result = transcribe_audio(
-            file_path,
-            model_key=args.model,
-            speakers=bool(args.speakers),
-            num_speakers=args.num_speakers,
-            timestamps=args.timestamps,
-            language=args.language,
-            translate=args.translate,
-            vocabulary=vocab,
-            verbose=args.verbose,
-        )
+        if args.gemini:
+            result = transcribe_audio(
+                file_path,
+                model_key=args.model,
+                speakers=bool(args.speakers),
+                num_speakers=args.num_speakers,
+                timestamps=args.timestamps,
+                language=args.language,
+                translate=args.translate,
+                vocabulary=vocab,
+                verbose=args.verbose,
+            )
+        else:
+            result = transcribe_whisper(
+                file_path,
+                whisper_model=args.whisper,
+                language=args.language,
+                translate=args.translate,
+                word_timestamps=(args.timestamps == "word"),
+                verbose=args.verbose,
+            )
 
         for fmt in formats:
             save_output(result, fmt, output_path, file_path)

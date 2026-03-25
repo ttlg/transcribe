@@ -7,4 +7,4 @@ while [ -L "$SOURCE" ]; do
   [[ "$SOURCE" != /* ]] && SOURCE="$SCRIPT_DIR/$SOURCE"
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
-python3 "$SCRIPT_DIR/../src/transcribe.py" "$@"
+python3.12 "$SCRIPT_DIR/../src/transcribe.py" "$@"
